@@ -32,6 +32,7 @@ class PDFExtractionResult(BaseModel):
     metadata: Dict[str, Any]
     total_pages: int
     extraction_info: Dict[str, Any]
+    pdf_type: str  # "text_based", "image_based", "mixed", "unknown"
 
 def validate_pdf_file(file_content: bytes) -> bool:
     """Validates that the file is a valid PDF"""
@@ -41,6 +42,122 @@ def validate_pdf_file(file_content: bytes) -> bool:
     except Exception as e:
         logger.error(f"Error validating file: {e}")
         return False
+
+def analyze_pdf_type(pdf_file: io.BytesIO) -> Dict[str, Any]:
+    """Analyzes the PDF to determine if it's text-based, image-based, or mixed"""
+    try:
+        pdf_reader = PyPDF2.PdfReader(pdf_file)
+        total_pages = len(pdf_reader.pages)
+        
+        text_pages = 0
+        image_pages = 0
+        pages_with_text = 0
+        pages_with_images = 0
+        total_text_length = 0
+        
+        for page_num, page in enumerate(pdf_reader.pages, 1):
+            try:
+                # Extract text from page
+                page_text = page.extract_text()
+                text_length = len(page_text.strip()) if page_text else 0
+                total_text_length += text_length
+                
+                if text_length > 0:
+                    text_pages += 1
+                    pages_with_text += 1
+                
+                # Check for images in page
+                if '/XObject' in page['/Resources']:
+                    xobject = page['/Resources']['/XObject']
+                    for obj in xobject:
+                        if xobject[obj]['/Subtype'] == '/Image':
+                            image_pages += 1
+                            pages_with_images += 1
+                            break
+                
+                # Additional check: if page has no text but has content, it might be image-based
+                if text_length == 0 and '/Contents' in page:
+                    image_pages += 1
+                
+            except Exception as e:
+                logger.warning(f"Error analyzing page {page_num}: {e}")
+                continue
+        
+        # Determine PDF type based on analysis
+        pdf_type = "unknown"
+        confidence = 0.0
+        
+        if total_pages == 0:
+            pdf_type = "unknown"
+            confidence = 0.0
+        elif text_pages == total_pages and image_pages == 0:
+            pdf_type = "text_based"
+            confidence = 1.0
+        elif text_pages == 0 and image_pages == total_pages:
+            pdf_type = "image_based"
+            confidence = 1.0
+        elif text_pages > 0 and image_pages > 0:
+            pdf_type = "mixed"
+            confidence = 0.8
+        elif text_pages > 0:
+            # Some pages have text, but not all
+            text_ratio = text_pages / total_pages
+            if text_ratio > 0.7:
+                pdf_type = "text_based"
+                confidence = 0.9
+            elif text_ratio > 0.3:
+                pdf_type = "mixed"
+                confidence = 0.7
+            else:
+                pdf_type = "image_based"
+                confidence = 0.6
+        elif image_pages > 0:
+            # Some pages have images, but not all
+            image_ratio = image_pages / total_pages
+            if image_ratio > 0.7:
+                pdf_type = "image_based"
+                confidence = 0.9
+            elif image_ratio > 0.3:
+                pdf_type = "mixed"
+                confidence = 0.7
+            else:
+                pdf_type = "text_based"
+                confidence = 0.6
+        else:
+            # No clear indicators, check text length
+            if total_text_length > 100:
+                pdf_type = "text_based"
+                confidence = 0.8
+            elif total_text_length > 0:
+                pdf_type = "mixed"
+                confidence = 0.5
+            else:
+                pdf_type = "image_based"
+                confidence = 0.7
+        
+        return {
+            'pdf_type': pdf_type,
+            'confidence': confidence,
+            'total_pages': total_pages,
+            'pages_with_text': pages_with_text,
+            'pages_with_images': pages_with_images,
+            'total_text_length': total_text_length,
+            'text_pages_ratio': pages_with_text / total_pages if total_pages > 0 else 0,
+            'image_pages_ratio': pages_with_images / total_pages if total_pages > 0 else 0
+        }
+        
+    except Exception as e:
+        logger.error(f"Error analyzing PDF type: {e}")
+        return {
+            'pdf_type': 'unknown',
+            'confidence': 0.0,
+            'total_pages': 0,
+            'pages_with_text': 0,
+            'pages_with_images': 0,
+            'total_text_length': 0,
+            'text_pages_ratio': 0,
+            'image_pages_ratio': 0
+        }
 
 def extract_text_with_pypdf2(pdf_file: io.BytesIO) -> Dict[str, Any]:
     """Extracts text using PyPDF2"""
@@ -312,6 +429,13 @@ async def extract_pdf(file: UploadFile = File(...)):
         # Create BytesIO object for processing
         pdf_file = io.BytesIO(file_content)
         
+        # Analyze PDF type first
+        pdf_analysis = analyze_pdf_type(pdf_file)
+        logger.info(f"PDF analysis: {pdf_analysis}")
+        
+        # Reset file for text extraction
+        pdf_file.seek(0)
+        
         # Extract text and metadata with PyPDF2
         text_result = extract_text_with_pypdf2(pdf_file)
         
@@ -325,15 +449,21 @@ async def extract_pdf(file: UploadFile = File(...)):
         extraction_info = {
             'form_fields_detected': len(form_fields),
             'text_extracted': len(text_result['text_content']) > 0,
-            'metadata_extracted': bool(text_result['metadata'])
+            'metadata_extracted': bool(text_result['metadata']),
+            'pdf_analysis': pdf_analysis
         }
+        
+        # Add warning for image-based PDFs
+        if pdf_analysis['pdf_type'] == 'image_based' and len(text_result['text_content'].strip()) == 0:
+            text_result['text_content'] = "[WARNING: This PDF appears to be image-based (scanned document). No text could be extracted. OCR would be required to extract text from images.]"
         
         return PDFExtractionResult(
             text_content=text_result['text_content'],
             form_fields=form_fields,
             metadata=text_result['metadata'],
             total_pages=text_result['total_pages'],
-            extraction_info=extraction_info
+            extraction_info=extraction_info,
+            pdf_type=pdf_analysis['pdf_type']
         )
         
     except HTTPException:

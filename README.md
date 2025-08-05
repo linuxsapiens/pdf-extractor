@@ -153,7 +153,59 @@ print("Metadata:", result["metadata"])
     "creation_date": "Creation date",
     "modification_date": "Modification date"
   },
-  "total_pages": 5
+  "total_pages": 5,
+  "pdf_type": "text_based"
+}
+```
+
+## PDF Type Detection
+
+The API automatically analyzes PDFs to determine their type and provides appropriate feedback:
+
+### PDF Types
+
+- **`text_based`** - PDF contains extractable text (native PDF documents)
+- **`image_based`** - PDF contains only scanned images (requires OCR for text extraction)
+- **`mixed`** - PDF contains both text and images
+- **`unknown`** - PDF type could not be determined
+
+### Analysis Information
+
+The `extraction_info.pdf_analysis` field contains detailed analysis:
+
+```json
+{
+  "pdf_type": "image_based",
+  "confidence": 0.95,
+  "total_pages": 3,
+  "pages_with_text": 0,
+  "pages_with_images": 3,
+  "total_text_length": 0,
+  "text_pages_ratio": 0.0,
+  "image_pages_ratio": 1.0
+}
+```
+
+### Handling Image-based PDFs
+
+When a PDF is detected as image-based, the API will:
+
+1. Return `pdf_type: "image_based"`
+2. Include a warning message in the text content
+3. Provide analysis details to help understand why OCR is needed
+
+Example response for image-based PDF:
+```json
+{
+  "text_content": "[WARNING: This PDF appears to be image-based (scanned document). No text could be extracted. OCR would be required to extract text from images.]",
+  "pdf_type": "image_based",
+  "extraction_info": {
+    "pdf_analysis": {
+      "confidence": 0.95,
+      "pages_with_text": 0,
+      "pages_with_images": 3
+    }
+  }
 }
 ```
 
@@ -208,6 +260,7 @@ text-extract/
 - Form fields are extracted with coordinate information when available
 - Detailed logging helps diagnose problems
 - **The virtual environment isolates dependencies from the system**
+- **PDF type detection helps identify when OCR is needed for image-based PDFs**
 
 ## Troubleshooting
 
@@ -239,6 +292,14 @@ sudo yum install python3-venv
 
 The API handles corrupted PDF files gracefully, but password-protected PDFs may require additional handling.
 
+### Image-based PDFs
+
+If you receive `pdf_type: "image_based"`, the PDF contains only scanned images. To extract text, you'll need to:
+
+1. Use an OCR service (like Tesseract, Google Vision API, or Azure Computer Vision)
+2. Convert the PDF to images first
+3. Process each image with OCR
+
 ### Virtual environment problems
 
 If you have problems with the virtual environment:
@@ -257,4 +318,4 @@ pip install -r requirements.txt
 2. Create a branch for your feature
 3. Commit your changes
 4. Push to the branch
-5. Open a Pull Request 
+5. Open a Pull Request

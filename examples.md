@@ -16,6 +16,7 @@ def extract_pdf_text(pdf_path, api_url="http://localhost:8000"):
     if response.status_code == 200:
         result = response.json()
         
+        print("PDF Type:", result['pdf_type'])
         print("Extracted text:")
         print(result['text_content'][:500] + "...")
         
@@ -34,6 +35,59 @@ def extract_pdf_text(pdf_path, api_url="http://localhost:8000"):
 result = extract_pdf_text("document.pdf")
 ```
 
+### Handling different PDF types
+```python
+import requests
+
+def analyze_pdf_type(pdf_path, api_url="http://localhost:8000"):
+    """Analyzes PDF and handles different types appropriately"""
+    
+    with open(pdf_path, 'rb') as file:
+        files = {'file': file}
+        response = requests.post(f"{api_url}/extract-pdf", files=files)
+    
+    if response.status_code == 200:
+        result = response.json()
+        pdf_type = result['pdf_type']
+        
+        print(f"PDF Type: {pdf_type}")
+        
+        if pdf_type == "text_based":
+            print("✅ This is a text-based PDF. Text extraction should work well.")
+            print(f"Text length: {len(result['text_content'])} characters")
+            
+        elif pdf_type == "image_based":
+            print("⚠️  This is an image-based PDF (scanned document).")
+            print("   No text can be extracted without OCR processing.")
+            print("   Consider using an OCR service for text extraction.")
+            
+        elif pdf_type == "mixed":
+            print("🔄 This PDF contains both text and images.")
+            print("   Text extraction may be partial.")
+            print(f"   Extracted text length: {len(result['text_content'])} characters")
+            
+        elif pdf_type == "unknown":
+            print("❓ PDF type could not be determined.")
+            print("   Text extraction may or may not work.")
+        
+        # Show detailed analysis
+        if 'extraction_info' in result and 'pdf_analysis' in result['extraction_info']:
+            analysis = result['extraction_info']['pdf_analysis']
+            print(f"\nDetailed Analysis:")
+            print(f"  Confidence: {analysis.get('confidence', 0):.2f}")
+            print(f"  Pages with text: {analysis.get('pages_with_text', 0)}")
+            print(f"  Pages with images: {analysis.get('pages_with_images', 0)}")
+            print(f"  Text pages ratio: {analysis.get('text_pages_ratio', 0):.2f}")
+        
+        return result
+    else:
+        print(f"Error: {response.status_code}")
+        return None
+
+# Usage
+result = analyze_pdf_type("document.pdf")
+```
+
 ### Using aiohttp (asynchronous)
 ```python
 import aiohttp
@@ -50,6 +104,7 @@ async def extract_pdf_async(pdf_path, api_url="http://localhost:8000"):
             async with session.post(f"{api_url}/extract-pdf", data=data) as response:
                 if response.status == 200:
                     result = await response.json()
+                    print(f"PDF Type: {result['pdf_type']}")
                     return result
                 else:
                     print(f"Error: {response.status}")
@@ -79,6 +134,7 @@ async function extractPdfText(pdfPath, apiUrl = 'http://localhost:8000') {
         if (response.ok) {
             const result = await response.json();
             
+            console.log('PDF Type:', result.pdf_type);
             console.log('Extracted text:', result.text_content.substring(0, 500) + '...');
             
             console.log('Form fields:');
@@ -100,32 +156,65 @@ async function extractPdfText(pdfPath, apiUrl = 'http://localhost:8000') {
 }
 ```
 
-### Using axios
+### Handling different PDF types in JavaScript
 ```javascript
-const fs = require('fs');
-const axios = require('axios');
-const FormData = require('form-data');
-
-async function extractPdfWithAxios(pdfPath, apiUrl = 'http://localhost:8000') {
+async function analyzePdfType(pdfPath, apiUrl = 'http://localhost:8000') {
     try {
         const form = new FormData();
         form.append('file', fs.createReadStream(pdfPath));
         
-        const response = await axios.post(`${apiUrl}/extract-pdf`, form, {
-            headers: {
-                ...form.getHeaders()
-            }
+        const response = await fetch(`${apiUrl}/extract-pdf`, {
+            method: 'POST',
+            body: form
         });
         
-        const result = response.data;
-        
-        console.log('Extracted text:', result.text_content.substring(0, 500) + '...');
-        console.log('Form fields:', result.form_fields);
-        console.log('Total pages:', result.total_pages);
-        
-        return result;
+        if (response.ok) {
+            const result = await response.json();
+            const pdfType = result.pdf_type;
+            
+            console.log(`PDF Type: ${pdfType}`);
+            
+            switch (pdfType) {
+                case 'text_based':
+                    console.log('✅ This is a text-based PDF. Text extraction should work well.');
+                    console.log(`Text length: ${result.text_content.length} characters`);
+                    break;
+                    
+                case 'image_based':
+                    console.log('⚠️  This is an image-based PDF (scanned document).');
+                    console.log('   No text can be extracted without OCR processing.');
+                    console.log('   Consider using an OCR service for text extraction.');
+                    break;
+                    
+                case 'mixed':
+                    console.log('🔄 This PDF contains both text and images.');
+                    console.log('   Text extraction may be partial.');
+                    console.log(`   Extracted text length: ${result.text_content.length} characters`);
+                    break;
+                    
+                case 'unknown':
+                    console.log('❓ PDF type could not be determined.');
+                    console.log('   Text extraction may or may not work.');
+                    break;
+            }
+            
+            // Show detailed analysis
+            if (result.extraction_info && result.extraction_info.pdf_analysis) {
+                const analysis = result.extraction_info.pdf_analysis;
+                console.log('\nDetailed Analysis:');
+                console.log(`  Confidence: ${analysis.confidence.toFixed(2)}`);
+                console.log(`  Pages with text: ${analysis.pages_with_text}`);
+                console.log(`  Pages with images: ${analysis.pages_with_images}`);
+                console.log(`  Text pages ratio: ${analysis.text_pages_ratio.toFixed(2)}`);
+            }
+            
+            return result;
+        } else {
+            console.error('Error:', response.status);
+            return null;
+        }
     } catch (error) {
-        console.error('Error:', error.response?.data || error.message);
+        console.error('Error:', error);
         return null;
     }
 }

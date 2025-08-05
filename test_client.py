@@ -63,6 +63,21 @@ def display_results(result):
     # Basic information
     print(f"📄 Total pages: {result['total_pages']}")
     
+    # PDF Type Analysis
+    if 'pdf_type' in result:
+        print(f"\n🔍 PDF TYPE ANALYSIS:")
+        print(f"   Type: {result['pdf_type']}")
+        
+        # Show detailed analysis if available
+        if 'extraction_info' in result and 'pdf_analysis' in result['extraction_info']:
+            analysis = result['extraction_info']['pdf_analysis']
+            print(f"   Confidence: {analysis.get('confidence', 0):.2f}")
+            print(f"   Pages with text: {analysis.get('pages_with_text', 0)}")
+            print(f"   Pages with images: {analysis.get('pages_with_images', 0)}")
+            print(f"   Total text length: {analysis.get('total_text_length', 0)} characters")
+            print(f"   Text pages ratio: {analysis.get('text_pages_ratio', 0):.2f}")
+            print(f"   Image pages ratio: {analysis.get('image_pages_ratio', 0):.2f}")
+    
     # Metadata
     print("\n📊 METADATA:")
     metadata = result['metadata']
@@ -97,6 +112,11 @@ def display_results(result):
             preview += "..."
         print(preview)
         print(f"\n📏 Total characters extracted: {len(text_content)}")
+        
+        # Show warning if it's an image-based PDF
+        if result.get('pdf_type') == 'image_based' and '[WARNING:' in text_content:
+            print("\n⚠️  NOTE: This PDF appears to be image-based (scanned document).")
+            print("   No text could be extracted without OCR processing.")
     else:
         print("\n📄 Could not extract text from PDF")
 
